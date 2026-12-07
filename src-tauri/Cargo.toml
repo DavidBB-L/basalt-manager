@@ -1,0 +1,28 @@
+[package]
+name = "basalt-manager"
+version = "0.1.0"
+description = "Basalt Manager - tray client for the basalt inference engine"
+edition = "2021"
+rust-version = "1.77"
+
+[lib]
+name = "basalt_manager_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "process", "io-util"] }
+anyhow = "1"
+sysinfo = "0.32"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

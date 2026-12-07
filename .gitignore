@@ -1,0 +1,37 @@
+# ── 构建产物 ──────────────────────────────────────────────
+target/
+src-tauri/target/
+node_modules/
+dist/
+
+# ── 可执行文件与安装包（请从 Releases 下载，不进仓库）────────
+*.exe
+*.msi
+*.dmg
+*.AppImage
+*.deb
+Basalt Manager.exe
+basalt-manager_*/
+
+# ── 运行时日志 ────────────────────────────────────────────
+manager.log
+*.log
+
+# ── 本机配置（含绝对路径，绝不能提交）──────────────────────
+settings.json
+src-tauri/gen/schemas/
+
+# ── 编辑器 / 系统 ─────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ── 实验性 / 本地参考素材（含第三方界面截图，不随仓库分发）──
+reference/
+
+# ── 内部开发文档（含本机路径与调试记录，不随仓库分发）──────
+SPEC.md
+PROJECT_BOARD.md

@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Basalt Manager</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- ============ 顶部：标题 + 视图切换标签 ============ -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot" id="brandDot"></span>
+      <span class="brand-name">Basalt Manager</span>
+    </div>
+    <nav class="tabs" role="tablist">
+      <button class="tab" id="tabStatus" role="tab" aria-selected="true" data-view="status">状态</button>
+      <button class="tab" id="tabSettings" role="tab" aria-selected="false" data-view="settings">设置</button>
+    </nav>
+    <div class="conn" id="connBadge" hidden>连接中…</div>
+  </header>
+
+  <main class="content">
+    <!-- ============ 视图一：状态 ============ -->
+    <section id="viewStatus" class="view">
+
+      <!-- 大状态卡：模型名 + 状态胶囊 + 加载进度 -->
+      <div class="card hero-card">
+        <div class="hero-row">
+          <div class="hero-left">
+            <div class="hero-model" id="modelName">—</div>
+            <div class="hero-sub">
+              <span id="engineVer">basalt</span>
+              <span class="sep">·</span>
+              <span id="uptimeText">运行时长 —</span>
+            </div>
+          </div>
+          <div class="hero-right">
+            <span class="pill" id="statePill" data-state="stopped">已停止</span>
+          </div>
+        </div>
+        <div class="load-progress" id="loadProgress" hidden>
+          <div class="load-bar"><i id="loadBarFill" style="width:0%"></i></div>
+          <span class="load-pct" id="loadPct">0%</span>
+        </div>
+      </div>
+
+      <!-- 指标卡网格 -->
+      <div class="metrics-grid">
+        <div class="card metric-card">
+          <div class="metric-label">GPU 显存</div>
+          <div class="metric-value"><span id="gpuMemUsed">—</span><span class="unit"> / <span id="gpuMemTotal">—</span> MiB</span></div>
+          <div class="meter"><i id="gpuMemBar" style="width:0%"></i></div>
+          <div class="metric-foot" id="gpuName">—</div>
+        </div>
+
+        <div class="card metric-card">
+          <div class="metric-label">GPU 状态</div>
+          <div class="metric-tri">
+            <div class="tri-item"><b id="gpuUtil">—</b><span>利用率 %</span></div>
+            <div class="tri-item"><b id="gpuTemp">—</b><span>温度 ℃</span></div>
+            <div class="tri-item"><b id="gpuPower">—</b><span>功耗 W</span></div>
+          </div>
+        </div>
+
+        <div class="card metric-card">
+          <div class="metric-label">系统内存</div>
+          <div class="metric-value"><span id="ramUsed">—</span><span class="unit"> / <span id="ramTotal">—</span> GiB</span></div>
+          <div class="meter"><i id="ramBar" style="width:0%"></i></div>
+          <div class="metric-foot" id="ramPct">—</div>
+        </div>
+
+        <div class="card metric-card">
+          <div class="metric-label">上下文长度</div>
+          <div class="metric-value"><span id="ctxNative">—</span></div>
+          <div class="metric-foot" id="ctxDetail">—</div>
+        </div>
+
+        <div class="card metric-card">
+          <div class="metric-label">并发槽位</div>
+          <div class="metric-value"><span id="concRunning">—</span><span class="unit"> / <span id="concServing">—</span> 运行中</span></div>
+          <div class="metric-foot" id="concQueued">排队 0</div>
+        </div>
+
+        <div class="card metric-card">
+          <div class="metric-label">请求活动</div>
+          <div class="metric-value"><span id="reqTotal">—</span><span class="unit"> 累计请求</span></div>
+          <div class="metric-foot" id="reqInFlight">在途 0</div>
+        </div>
+      </div>
+
+      <!-- 操作按钮行 -->
+      <div class="card actions-card">
+        <button class="btn btn-primary" id="btnStart">启动服务</button>
+        <button class="btn btn-danger" id="btnStop">停止服务</button>
+        <button class="btn" id="btnRestart">重启</button>
+        <span class="actions-div"></span>
+        <button class="btn" id="btnLoad">加载模型</button>
+        <button class="btn" id="btnUnload">卸载模型</button>
+        <span class="actions-div"></span>
+        <button class="btn btn-ghost" id="btnWebUI">打开聊天</button>
+        <button class="btn btn-ghost" id="btnMonitor">打开监控</button>
+      </div>
+
+      <!-- 日志区 -->
+      <div class="card log-card">
+        <div class="log-head">
+          <span>服务日志</span>
+          <button class="btn btn-mini btn-ghost" id="btnClearLog">清空</button>
+        </div>
+        <div class="log-box" id="logBox"></div>
+      </div>
+    </section>
+
+    <!-- ============ 视图二：设置 ============ -->
+    <section id="viewSettings" class="view" hidden>
+      <form id="settingsForm" class="card form-card" novalidate>
+        <div class="form-title">basalt 安装位置</div>
+        <div class="field-hint" style="margin-bottom:14px">
+          这里填的是 <b>basalt 本身装在哪</b>，与下面的服务参数是两回事。
+          留空则由程序自动探测常见位置；探测不到时启动服务会直接提示你填这里。
+        </div>
+
+        <div class="field">
+          <label for="fBasaltHome">basalt 安装目录</label>
+          <input type="text" id="fBasaltHome" placeholder="例如 C:\basalt（即含 basalt_config.json 的目录）" spellcheck="false" />
+          <div class="field-hint" id="basaltDetectHint">检测中…</div>
+          <div class="field-err" data-err="fBasaltHome"></div>
+        </div>
+
+        <div class="field">
+          <label for="fBasaltExe">basalt.exe 完整路径（可选）</label>
+          <input type="text" id="fBasaltExe" placeholder="留空自动在安装目录下查找" spellcheck="false" />
+          <div class="field-err" data-err="fBasaltExe"></div>
+        </div>
+
+        <div class="field">
+          <label for="fCudaDir">CUDA runtime 目录（可选）</label>
+          <input type="text" id="fCudaDir" placeholder="留空自动找 「安装目录\runtime」" spellcheck="false" />
+          <div class="field-hint">basalt 0.7 需要 CUDA 13 的 DLL，官方包自带 runtime 目录，通常不用填</div>
+          <div class="field-err" data-err="fCudaDir"></div>
+        </div>
+
+        <div class="form-actions" style="margin-bottom:26px">
+          <button type="button" class="btn" id="btnSaveSettings">保存安装位置</button>
+        </div>
+
+        <div class="form-title">basalt 服务配置</div>
+
+        <!-- 上下文长度 -->
+        <div class="field">
+          <label for="fCtx">上下文长度（tokens）</label>
+          <div class="field-row">
+            <input type="number" id="fCtx" min="8192" max="1048576" step="1" inputmode="numeric" />
+            <div class="quick-btns">
+              <button type="button" class="btn btn-mini" data-ctx="131072">128K</button>
+              <button type="button" class="btn btn-mini" data-ctx="262144">256K</button>
+              <button type="button" class="btn btn-mini" data-ctx="524288">512K</button>
+              <button type="button" class="btn btn-mini" data-ctx="1048576">1M</button>
+            </div>
+          </div>
+          <div class="field-hint">范围 8192 ~ 1048576</div>
+          <div class="field-err" data-err="fCtx"></div>
+        </div>
+
+        <!-- KV 精度 -->
+        <div class="field">
+          <label for="fKv">KV 缓存精度</label>
+          <select id="fKv">
+            <option value="int8">int8（省显存，推荐）</option>
+            <option value="fp16">fp16（高精度）</option>
+          </select>
+          <div class="field-err" data-err="fKv"></div>
+        </div>
+
+        <!-- 并发槽位 -->
+        <div class="field">
+          <label for="fSlots">并发槽位（max-running）</label>
+          <input type="number" id="fSlots" min="1" max="64" step="1" inputmode="numeric" placeholder="留空 = 自动" />
+          <div class="field-hint">范围 1 ~ 64。留空则由 basalt 自动决定（不写入配置文件）</div>
+          <div class="field-err" data-err="fSlots"></div>
+        </div>
+
+        <!-- 显存预留 -->
+        <div class="field">
+          <label for="fVram">显存预留（MiB）</label>
+          <input type="number" id="fVram" min="256" max="4096" step="1" inputmode="numeric" />
+          <div class="field-hint">范围 256 ~ 4096</div>
+          <div class="field-err" data-err="fVram"></div>
+        </div>
+
+        <!-- 专家常驻内存 -->
+        <div class="field field-inline">
+          <label for="fExperts">专家常驻内存</label>
+          <label class="switch">
+            <input type="checkbox" id="fExperts" />
+            <span class="switch-track"><span class="switch-knob"></span></span>
+          </label>
+          <span class="field-hint inline-hint">开启后专家权重驻留显存，降低换入开销</span>
+        </div>
+
+        <!-- 监听地址 / 端口 -->
+        <div class="field field-two">
+          <div>
+            <label for="fHost">监听地址</label>
+            <input type="text" id="fHost" placeholder="0.0.0.0" spellcheck="false" />
+            <div class="field-err" data-err="fHost"></div>
+          </div>
+          <div>
+            <label for="fPort">端口</label>
+            <input type="number" id="fPort" min="1024" max="65535" step="1" inputmode="numeric" />
+            <div class="field-hint">范围 1024 ~ 65535</div>
+            <div class="field-err" data-err="fPort"></div>
+          </div>
+        </div>
+
+        <div class="form-foot">
+          <button type="submit" class="btn btn-primary" id="btnSave">保存配置</button>
+          <div class="save-msg" id="saveMsg" hidden>
+            <span id="saveMsgText"></span>
+            <button type="button" class="btn btn-mini" id="btnRestartNow" hidden>立即重启</button>
+          </div>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <!-- 全局错误提示条 -->
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="main.js"></script>
+</body>
+</html>
