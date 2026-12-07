@@ -233,6 +233,11 @@ button { cursor: pointer; }
   gap: var(--gap);
 }
 
+/* 速度值新鲜（刚跑完 / 正在生成）时变绿，一眼区分"当前"和"历史" */
+.metric-value[data-fresh="1"] > span:first-child {
+  color: var(--ok);
+}
+
 .metric-card {
   display: flex;
   flex-direction: column;
@@ -561,4 +566,179 @@ button { cursor: pointer; }
 /* 窄窗口时指标卡降为两列 */
 @media (max-width: 720px) {
   .metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* ==========================================================================
+   模型切换
+   ========================================================================== */
+
+.hero-model-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.model-switch-btn {
+  font-size: 11px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--fg-2);
+  cursor: pointer;
+  font-family: inherit;
+  transition: color .15s, border-color .15s;
+}
+
+.model-switch-btn:hover {
+  color: var(--ok);
+  border-color: rgba(63, 185, 80, 0.45);
+}
+
+/* --- 弹窗 --- */
+
+.modal-mask {
+  position: fixed;
+  inset: 0;
+  background: rgba(6, 8, 11, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 200;
+  padding: 20px;
+}
+
+.modal-mask[hidden] { display: none; }
+
+.modal-box {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  width: min(480px, 92vw);
+  max-height: min(70vh, 620px);
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+  overflow: hidden;
+}
+
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.modal-x {
+  background: none;
+  border: none;
+  color: var(--fg-3);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+  font-family: inherit;
+}
+
+.modal-x:hover { color: var(--fg); }
+
+.modal-body {
+  padding: 10px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.modal-empty {
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--fg-3);
+  font-size: 13px;
+}
+
+.modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 20px;
+  border-top: 1px solid var(--border);
+}
+
+.modal-hint {
+  font-size: 11.5px;
+  color: var(--fg-3);
+  flex: 1;
+  min-width: 180px;
+}
+
+.modal-foot-btns {
+  display: flex;
+  gap: 8px;
+}
+
+/* --- 模型条目 --- */
+
+.model-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background .12s, border-color .12s;
+}
+
+.model-item:hover { background: rgba(255, 255, 255, 0.035); }
+
+.model-item[data-active="1"] {
+  background: var(--ok-dim);
+  border-color: rgba(63, 185, 80, 0.3);
+}
+
+.model-item input[type="radio"] {
+  accent-color: var(--ok);
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.model-item-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.model-item-name {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model-item-meta {
+  font-size: 11px;
+  color: var(--fg-3);
+  margin-top: 2px;
+}
+
+.model-item-state {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.model-item-state[data-s="loaded"] {
+  color: var(--ok);
+  background: var(--ok-dim);
+}
+
+.model-item-state[data-s="idle"] {
+  color: var(--fg-3);
+  background: rgba(255, 255, 255, 0.05);
 }

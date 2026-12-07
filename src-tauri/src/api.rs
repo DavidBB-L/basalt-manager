@@ -198,6 +198,89 @@ pub async fn post_unload(client: &reqwest::Client) -> Result<String, String> {
     post_empty(client, "/v1/unload").await
 }
 
+/// POST 通用辅助：带 JSON body。用于 /models/load|unload 这类必须指定目标的端点。
+async fn post_json(
+    client: &reqwest::Client,
+    path: &str,
+    body: serde_json::Value,
+) -> Result<String, String> {
+    let url = format!("{BASE_URL}{path}");
+    let resp = client
+        .post(&url)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| translate_err(e, &url))?;
+    let resp = check_status(resp, &url).await?;
+    resp.text()
+        .await
+        .map_err(|e| format!("读取 {path} 响应失败：{e}"))
+}
+
+// ---------------------------------------------------------------------------
+// 模型列表与切换
+// ---------------------------------------------------------------------------
+
+/// `/v1/models` 里的单个模型条目（OpenAI 形状）。
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct ApiModel {
+    /// 模型 id，也是 load/unload 时要传的名字
+    pub id: String,
+    /// 是否处于睡眠状态（释放了显存但仍在列表里）
+    #[serde(default)]
+    pub asleep: Option<bool>,
+    /// `{"value": "loaded"}` / `{"value": "unloaded"}` 之类
+    #[serde(default)]
+    pub status: Option<serde_json::Value>,
+    /// `{"n_ctx": 262144}`
+    #[serde(default)]
+    pub meta: Option<serde_json::Value>,
+}
+
+/// 响应同时有 `data` 和 `models` 两个等价字段，取 `data` 即可。
+#[derive(serde::Deserialize)]
+struct ModelListResp {
+    #[serde(default)]
+    data: Vec<ApiModel>,
+    #[serde(default)]
+    models: Vec<ApiModel>,
+}
+
+/// GET /v1/models —— 列出配置里定义的所有模型。
+///
+/// 注意：这里只返回 **basalt_config.json 的 models 数组里配过的** 模型。
+/// 光把 .basalt 文件丢进 models/ 目录不会出现在这个列表里，必须先写进配置。
+pub async fn get_models(client: &reqwest::Client) -> Result<Vec<ApiModel>, String> {
+    let url = format!("{BASE_URL}/v1/models");
+    let resp = client
+        .get(&url)
+        .send()
+        .await
+        .map_err(|e| translate_err(e, &url))?;
+    let resp = check_status(resp, &url).await?;
+    let parsed: ModelListResp = resp
+        .json()
+        .await
+        .map_err(|e| format!("解析 /v1/models 响应失败：{e}"))?;
+
+    let list = if !parsed.data.is_empty() {
+        parsed.data
+    } else {
+        parsed.models
+    };
+    Ok(list)
+}
+
+/// POST /models/load {"model": "<id>"} —— 按名字加载指定模型。
+pub async fn post_model_load(client: &reqwest::Client, name: &str) -> Result<String, String> {
+    post_json(client, "/models/load", serde_json::json!({ "model": name })).await
+}
+
+/// POST /models/unload {"model": "<id>"} —— 按名字卸载指定模型。
+pub async fn post_model_unload(client: &reqwest::Client, name: &str) -> Result<String, String> {
+    post_json(client, "/models/unload", serde_json::json!({ "model": name })).await
+}
+
 /// POST /sleep —— 睡眠，释放显存（返回 {"status":"asleep"}）
 pub async fn post_sleep(client: &reqwest::Client) -> Result<String, String> {
     post_empty(client, "/sleep").await

@@ -62,6 +62,22 @@ function fmtUptime(s) {
   return `${Math.floor(s)}秒`;
 }
 
+/**
+ * HTML 转义。
+ *
+ * 模型 id 来自服务端（可能含引号、尖括号），直接拼进 innerHTML 会破坏结构
+ * 甚至造成注入。所有来自外部字符串的地方都必须过一遍这里。
+ */
+function escapeHtml(s) {
+  if (s == null) return "";
+  return String(s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 /** 数字保留一位小数 */
 function fmt1(n) {
   if (n == null || isNaN(n)) return "—";
@@ -126,6 +142,115 @@ function clearMetrics() {
 
   $("reqTotal").textContent = "—";
   $("reqInFlight").textContent = "在途 —";
+  $("tokSpeed").textContent = "—";
+  $("speedDetail").textContent = "—";
+  $("tokSpeed").parentElement.dataset.fresh = "0";
+  $("cacheHit").textContent = "—";
+  $("cacheDetail").textContent = "—";
+  $("ttftMs").textContent = "—";
+  $("ttftMs").nextElementSibling.textContent = " ms";
+  $("ttftDetail").textContent = "—";
+}
+
+/**
+ * 渲染生成速度。
+ *
+ * 数据源：/v1/status 的 last_timings（最后一次请求的实测耗时分解）
+ *   predicted_per_second  生成速度 tok/s
+ *   prompt_per_second     预处理速度 tok/s
+ *   draft_n/draft_n_accepted  投机解码的提出/命中数
+ *   at                    完成时间戳
+ *
+ * 为什么不用 /slots 的 tok_s 做实时值：那需要额外拉 64 个 slot（25 KB），
+ * 每 2 秒一次纯属浪费。当前请求在跑时用 in_flight 提示，速度值仍是上次实测，
+ * 但标出时间戳不会误导人。
+ */
+function renderSpeed(snap, act) {
+  const el = $("tokSpeed"), detail = $("speedDetail");
+  const lt = snap.last_timings || {};
+  const tps = lt.predicted_per_second;
+  const inFlight = act && act.in_flight > 0;
+
+  if (tps == null || !(tps > 0)) {
+    el.textContent = "—";
+    detail.textContent = snap.loaded ? (inFlight ? "生成中…" : "尚无请求") : "—";
+    el.parentElement.dataset.fresh = "0";
+    return;
+  }
+
+  el.textContent = tps >= 100 ? Math.round(tps) : (Math.round(tps * 10) / 10);
+
+  const bits = [];
+  if (lt.prompt_per_second) bits.push(`预处理 ${fmtTokens(lt.prompt_per_second)}/s`);
+  if (lt.draft_n > 0) {
+    const hitRate = Math.round((lt.draft_n_accepted / lt.draft_n) * 100);
+    bits.push(`投机命中 ${hitRate}%`);
+  }
+
+  const ageS = lt.at ? Math.round(Date.now() / 1000 - lt.at) : null;
+  if (inFlight) {
+    bits.unshift("生成中");
+  } else if (ageS != null) {
+    if (ageS < 5) bits.push("刚刚");
+    else if (ageS < 60) bits.push(`${ageS} 秒前`);
+    else if (ageS < 3600) bits.push(`${Math.round(ageS / 60)} 分钟前`);
+    else bits.push(`${Math.round(ageS / 3600)} 小时前`);
+  }
+
+  detail.textContent = bits.join(" · ");
+  el.parentElement.dataset.fresh = inFlight || (ageS != null && ageS < 10) ? "1" : "0";
+}
+
+/**
+ * 上下文缓存 + 首字延迟。
+ *
+ * cache_n      本次请求有多少 prompt token 直接命中缓存（不用重算）
+ * prompt_ms    预处理耗时（ms），也就是首个 token 出来前的等待时间
+ * prompt_per_token_ms  单个 prompt token 的平均处理耗时
+ *
+ * 这两项比"总请求数"更能说明服务状态：缓存命中率高说明多轮对话复用得好，
+ * 首字延迟高说明上下文太长或 GPU 正忙。
+ */
+function renderCacheAndTtft(snap) {
+  const lt = snap.last_timings || {};
+
+  // --- 上下文缓存 ---
+  const cacheEl = $("cacheHit"), cacheDetail = $("cacheDetail");
+  if (lt.cache_n != null && lt.cache_n > 0) {
+    cacheEl.textContent = fmtTokens(lt.cache_n);
+    const promptN = lt.prompt_n;
+    if (promptN != null && promptN > 0) {
+      // 缓存命中占比：复用的 token / (复用 + 新算)
+      const total = lt.cache_n + promptN;
+      const pct = Math.round((lt.cache_n / total) * 100);
+      cacheDetail.textContent = `命中 ${pct}% · 新算 ${fmtTokens(promptN)}`;
+    } else {
+      cacheDetail.textContent = "全部复用";
+    }
+  } else {
+    cacheEl.textContent = "—";
+    cacheDetail.textContent = snap.loaded ? "无缓存命中" : "—";
+  }
+
+  // --- 首字延迟 ---
+  const ttftEl = $("ttftMs"), ttftDetail = $("ttftDetail");
+  if (lt.prompt_ms != null) {
+    ttftEl.textContent = lt.prompt_ms >= 1000
+      ? (Math.round(lt.prompt_ms / 100) / 10).toFixed(1)
+      : Math.round(lt.prompt_ms);
+    if (lt.prompt_ms >= 1000) {
+      // 超过 1 秒改用秒为单位，避免出现 "2384 ms" 这种难读的数字
+      ttftEl.nextElementSibling.textContent = " s";
+    } else {
+      ttftEl.nextElementSibling.textContent = " ms";
+    }
+    const perTok = lt.prompt_per_token_ms;
+    ttftDetail.textContent = perTok != null ? `每 token ${fmt1(perTok)} ms` : "—";
+  } else {
+    ttftEl.textContent = "—";
+    ttftEl.nextElementSibling.textContent = " ms";
+    ttftDetail.textContent = snap.loaded ? "尚无请求" : "—";
+  }
 }
 
 function renderStatus(snap) {
@@ -201,6 +326,12 @@ function renderStatus(snap) {
   const act = snap.activity || {};
   $("reqTotal").textContent = act.requests != null ? act.requests : "—";
   $("reqInFlight").textContent = `在途 ${act.in_flight != null ? act.in_flight : 0}`;
+
+  // --- 生成速度（实测值，来自最后一次完成的请求）---
+  // last_timings 只在请求结束时写入，所以它不是"正在跳动的数字"，
+  // 而是"最近一次推理的真实速度"。用 at 时间戳标出新鲜度，避免用户误读成当前值。
+  renderSpeed(snap, act);
+  renderCacheAndTtft(snap);
 }
 
 /* --------------------------------------------------------------------------
@@ -579,6 +710,136 @@ $("settingsForm").addEventListener("submit", async (e) => {
     btn.disabled = false;
   }
 });
+
+/* --------------------------------------------------------------------------
+ * 模型切换
+ *
+ * basalt 的 /models/load 不支持"直接替换"：必须先把当前加载的卸掉，
+ * 再加载目标。中间这段时间服务不可用（加载 30GB 模型要 20~50 秒），
+ * 所以一定要二次确认，不能点一下就直接干掉用户正在跑的推理。
+ * ------------------------------------------------------------------------ */
+
+let modelCache = [];
+
+/** 打开弹窗并拉取模型列表 */
+async function openModelModal() {
+  $("modelModal").hidden = false;
+  $("modelList").innerHTML = '<div class="modal-empty">读取中…</div>';
+
+  try {
+    const models = await tauri.core.invoke("list_models");
+    modelCache = Array.isArray(models) ? models : [];
+    renderModelList();
+  } catch (err) {
+    const msg = typeof err === "string" ? err : (err && err.message) || String(err);
+    $("modelList").innerHTML = `<div class="modal-empty">读取失败：${escapeHtml(msg)}</div>`;
+  }
+}
+
+function closeModelModal() {
+  $("modelModal").hidden = true;
+}
+
+/** 渲染模型选择列表 */
+function renderModelList() {
+  const box = $("modelList");
+
+  if (!modelCache.length) {
+    box.innerHTML = '<div class="modal-empty">配置里没有模型。<br>请先编辑 basalt_config.json 的 models 数组。</div>';
+    return;
+  }
+
+  const current = (lastSnapshot && lastSnapshot.model) || "";
+  box.innerHTML = modelCache
+    .map((m) => {
+      const stateVal = (m.status && m.status.value) || "unloaded";
+      const loaded = stateVal === "loaded";
+      const isCurrent = m.id === current || loaded;
+      const ctx = m.meta && m.meta.n_ctx ? `上下文 ${fmtTokens(m.meta.n_ctx)}` : "";
+      const sleepTag = m.asleep ? " · 睡眠中" : "";
+      return `
+        <label class="model-item" data-active="${isCurrent ? "1" : "0"}">
+          <input type="radio" name="modelPick" value="${escapeHtml(m.id)}" ${isCurrent ? "checked" : ""} />
+          <span class="model-item-main">
+            <span class="model-item-name">${escapeHtml(m.id)}</span>
+            <span class="model-item-meta">${escapeHtml(ctx)}${sleepTag}</span>
+          </span>
+          <span class="model-item-state" data-s="${loaded ? "loaded" : "idle"}">${loaded ? "已加载" : "未加载"}</span>
+        </label>`;
+    })
+    .join("");
+}
+
+/** 执行切换 */
+async function doSwitchModel() {
+  const picked = document.querySelector('input[name="modelPick"]:checked');
+  if (!picked) {
+    showToast("请先选择一个模型", false);
+    return;
+  }
+  const target = picked.value;
+  const current = (lastSnapshot && lastSnapshot.model) || "";
+
+  if (target === current) {
+    showToast("该模型已经在运行", false);
+    return;
+  }
+
+  const ready = confirm(
+    `切换到「${target}」？\n\n` +
+    `会先卸载当前模型，正在进行的推理请求会被中断。\n` +
+    `加载 30GB 级模型通常需要 20~50 秒，期间服务不可用。`
+  );
+  if (!ready) return;
+
+  const btn = $("btnModelConfirm");
+  btn.disabled = true;
+  btn.textContent = "切换中…";
+
+  try {
+    const note = await tauri.core.invoke("switch_model", { target });
+    showToast(note || `已切换到 ${target}`, true);
+    closeModelModal();
+  } catch (err) {
+    const msg = typeof err === "string" ? err : (err && err.message) || String(err);
+    showToast(`切换失败：${msg}`, false);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "切换";
+  }
+}
+
+/* --- 模型弹窗事件绑定 ---
+ * 每个绑定单独判空。曾经踩过的坑：弹窗 DOM 排在 <script> 之后就绪顺序不对，
+ * $("modelModal") 拿到 null，一行 .addEventListener 抛错把后面所有绑定全废掉 ——
+ * 表现是「弹窗能开、但取消和 × 都点不动」。逐个判空后，单个元素缺失只是少一个功能，
+ * 不会传染。 */
+function bindClick(id, fn) {
+  const el = $(id);
+  if (el) {
+    el.addEventListener("click", fn);
+  } else {
+    console.warn(`[basalt-manager] 找不到元素 #${id}，该功能不可用`);
+  }
+}
+
+bindClick("btnSwitchModel", openModelModal);
+bindClick("btnModelClose", closeModelModal);
+bindClick("btnModelCancel", closeModelModal);
+bindClick("btnModelConfirm", doSwitchModel);
+
+const modalEl = $("modelModal");
+if (modalEl) {
+  // 点遮罩关闭（点弹窗内容区不关）
+  modalEl.addEventListener("click", (e) => {
+    if (e.target.id === "modelModal") closeModelModal();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !modalEl.hidden) closeModelModal();
+  });
+} else {
+  console.warn("[basalt-manager] 找不到 #modelModal，切换模型弹窗不可用");
+}
 
 /* --- 保存安装位置（不碰 basalt_config.json）--- */
 $("btnSaveSettings").addEventListener("click", async (e) => {

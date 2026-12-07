@@ -28,7 +28,10 @@
       <div class="card hero-card">
         <div class="hero-row">
           <div class="hero-left">
-            <div class="hero-model" id="modelName">—</div>
+            <div class="hero-model-row">
+              <span class="hero-model" id="modelName">—</span>
+              <button class="model-switch-btn" id="btnSwitchModel" title="切换到其他已配置的模型">切换模型</button>
+            </div>
             <div class="hero-sub">
               <span id="engineVer">basalt</span>
               <span class="sep">·</span>
@@ -80,6 +83,24 @@
           <div class="metric-label">并发槽位</div>
           <div class="metric-value"><span id="concRunning">—</span><span class="unit"> / <span id="concServing">—</span> 运行中</span></div>
           <div class="metric-foot" id="concQueued">排队 0</div>
+        </div>
+
+        <div class="card metric-card">
+          <div class="metric-label">生成速度</div>
+          <div class="metric-value"><span id="tokSpeed">—</span><span class="unit"> tok/s</span></div>
+          <div class="metric-foot" id="speedDetail">—</div>
+        </div>
+
+        <div class="card metric-card">
+          <div class="metric-label">上下文缓存</div>
+          <div class="metric-value"><span id="cacheHit">—</span><span class="unit"> 复用</span></div>
+          <div class="metric-foot" id="cacheDetail">—</div>
+        </div>
+
+        <div class="card metric-card">
+          <div class="metric-label">首字延迟</div>
+          <div class="metric-value"><span id="ttftMs">—</span><span class="unit"> ms</span></div>
+          <div class="metric-foot" id="ttftDetail">—</div>
         </div>
 
         <div class="card metric-card">
@@ -227,6 +248,27 @@
 
   <!-- 全局错误提示条 -->
   <div class="toast" id="toast" hidden></div>
+
+
+  <!-- 切换模型弹窗 -->
+  <div class="modal-mask" id="modelModal" hidden>
+    <div class="modal-box" role="dialog" aria-labelledby="modelModalTitle">
+      <div class="modal-head">
+        <span id="modelModalTitle">切换模型</span>
+        <button class="modal-x" id="btnModelClose" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body" id="modelList">
+        <div class="modal-empty">读取中…</div>
+      </div>
+      <div class="modal-foot">
+        <span class="modal-hint">切换会先卸载当前模型，正在进行的请求会被中断</span>
+        <div class="modal-foot-btns">
+          <button class="btn" id="btnModelCancel">取消</button>
+          <button class="btn btn-primary" id="btnModelConfirm">切换</button>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <script src="main.js"></script>
 </body>

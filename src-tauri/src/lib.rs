@@ -70,6 +70,86 @@ async fn save_settings(s: settings::Settings) -> Result<(), String> {
     settings::resolve().map(|_| ())
 }
 
+// ── 模型列表与切换 ───────────────────────────────────────────────
+
+/// 列出 basalt 配置里定义的所有模型。
+#[tauri::command]
+async fn list_models(state: State<'_, AppState>) -> Result<Vec<api::ApiModel>, String> {
+    api::get_models(&state.http).await
+}
+
+/// 切换到指定模型。
+///
+/// basalt 的 /models/load 不支持"直接替换"，所以流程是：
+/// 先把当前已加载的卸掉，再加载目标。
+///
+/// 这个操作会中断正在进行的推理请求，而且加载一个 30GB 级的模型通常要
+/// 20~50 秒，期间服务不可用。所以前端必须做二次确认，不能一键静默执行。
+#[tauri::command]
+async fn switch_model(state: State<'_, AppState>, target: String) -> Result<String, String> {
+    let target = target.trim().to_string();
+    if target.is_empty() {
+        return Err("目标模型名为空".to_string());
+    }
+
+    let client = &state.http;
+
+    // 1) 先看当前都有谁在加载中
+    let models = api::get_models(client).await?;
+
+    let target_exists = models.iter().any(|m| m.id == target);
+    if !target_exists {
+        return Err(format!(
+            "配置里没有名为 {target} 的模型。\n\
+             要切换的模型必须先写进 basalt_config.json 的 models 数组。"
+        ));
+    }
+
+    // 2) 目标已经是 loaded 状态就不用折腾了
+    let target_loaded = models
+        .iter()
+        .find(|m| m.id == target)
+        .and_then(|m| m.status.as_ref())
+        .and_then(|s| s.get("value"))
+        .and_then(|v| v.as_str())
+        .map(|v| v == "loaded")
+        .unwrap_or(false);
+
+    if target_loaded {
+        return Ok(format!("{target} 已经处于加载状态"));
+    }
+
+    // 3) 卸载其他已加载的模型，给目标腾显存
+    let mut notes: Vec<String> = Vec::new();
+    for m in &models {
+        if m.id == target {
+            continue;
+        }
+        let loaded = m
+            .status
+            .as_ref()
+            .and_then(|s| s.get("value"))
+            .and_then(|v| v.as_str())
+            .map(|v| v == "loaded")
+            .unwrap_or(false);
+        if !loaded {
+            continue;
+        }
+        match api::post_model_unload(client, &m.id).await {
+            Ok(_) => notes.push(format!("已卸载 {}", m.id)),
+            // 卸载失败不能直接放弃：可能这个模型本来就没占显存。
+            // 继续尝试加载目标，把失败信息带回给用户判断。
+            Err(e) => notes.push(format!("卸载 {} 失败：{}", m.id, e)),
+        }
+    }
+
+    // 4) 加载目标
+    api::post_model_load(client, &target).await?;
+    notes.push(format!("已加载 {target}"));
+
+    Ok(notes.join("；"))
+}
+
 
 /// 写配置文件（原子写：tmp → fsync → rename）
 #[tauri::command]
@@ -376,6 +456,8 @@ pub fn run() {
             save_config,
             get_settings,
             save_settings,
+            list_models,
+            switch_model,
             start_service,
             stop_service,
             restart_service,
